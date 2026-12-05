@@ -295,7 +295,7 @@ details.refs ol{margin:6px 0 0;padding-left:1.4em;line-height:1.6}
 <button data-go="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.2-3.8 4-5.6 7.5-5.6s6.3 1.8 7.5 5.6"/></svg>我的</button>
 </div></nav>
 <script>
-var VER = '202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12';
+var VER = '202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205';
 var DATA = 'sc-';
 var SPEECH = 'zh-CN';
 var REFS = {};
@@ -1498,7 +1498,7 @@ var QUESTIONS = [{"q": "我活着到底是为了什么？", "h": "human", "u": 0
       '<p class="muted chatnote">小智是 AI，可能出错；重要的事请对照圣经并请教牧者。</p></div>';
   }
   function aiCard(m, i, q, where) {
-    var busy = m.text === THINKING, fav = isFav(m.id) >= 0, col = where === 'fav' ? (m.col !== false) : !!m.col;
+    var busy = m.text === THINKING || (!!STREAM_ID && m.id === STREAM_ID), fav = isFav(m.id) >= 0, col = where === 'fav' ? (m.col !== false) : !!m.col;
     var act = function (a2, label, on) { return '<button class="msg-act' + (on ? ' on' : '') + '" data-a="' + a2 + '" data-i="' + i + '" data-w="' + where + '">' + label + '</button>'; };
     return '<div class="msg ai' + (col ? ' col' : '') + '" data-mid="' + m.id + '">' + (q ? '<div class="msg-q">' + esc(q) + '</div>' : '') +
       '<div class="msg-body" id="mb-' + where + '-' + m.id + '">' + mdToHtml(m.text) + '</div>' +
@@ -1511,7 +1511,7 @@ var QUESTIONS = [{"q": "我活着到底是为了什么？", "h": "human", "u": 0
     qsa('.msg-body', root).forEach(function (b) {
       Array.prototype.forEach.call(b.children, function (c, j) { c.setAttribute('data-b', j); });
       var mid = b.parentNode.getAttribute('data-mid');
-      if (b.parentNode.textContent.indexOf(THINKING) < 0) { wrapSents(b, 'chat|' + mid); }
+      if (b.parentNode.textContent.indexOf(THINKING) < 0 && !(STREAM_ID && mid === STREAM_ID)) { wrapSents(b, 'chat|' + mid); }
     });
     paintHl();
   }
@@ -1709,6 +1709,33 @@ var QUESTIONS = [{"q": "我活着到底是为了什么？", "h": "human", "u": 0
       if (el) { var box = el.closest('.msg'); if (box && box.classList.contains('col')) { box.classList.remove('col'); } try { el.scrollIntoView({ block: 'center' }); } catch (e) {} }
     }, 400);
   }
+  var STREAM_OK = typeof ReadableStream === 'function' && typeof TextDecoder === 'function' && typeof Response !== 'undefined' && !!Response.prototype && ('body' in Response.prototype) && typeof AbortController === 'function' && typeof fetch === 'function';
+  var STREAM_ID = '', CHAT_AC = null, CHAT_GONE = false;
+  try { window.addEventListener('pagehide', function () { CHAT_GONE = true; try { if (CHAT_AC) { CHAT_AC.abort(); } } catch (e) {} }); window.addEventListener('pageshow', function () { CHAT_GONE = false; }); } catch (e) {}
+  function readSSE(res, onDelta, idleMs, ac) {
+    var rd = res.body.getReader(), dec = new TextDecoder('utf-8'), buf = '', out = '', stop = '', err = '', cut = false, idle = 0, fin = false;
+    function arm() { clearTimeout(idle); idle = setTimeout(function () { cut = true; try { ac.abort(); } catch (e) {} }, idleMs); }
+    function eat(blk) {
+      blk.split(/\r?\n/).forEach(function (line) {
+        if (line.indexOf('data:') !== 0) { return; }
+        var j; try { j = JSON.parse(line.slice(5).replace(/^\s+/, '')); } catch (e) { return; } if (!j) { return; }
+        if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta' && j.delta.text) { out += j.delta.text; try { onDelta(out); } catch (e) {} }
+        else if (j.type === 'message_delta' && j.delta && j.delta.stop_reason) { stop = j.delta.stop_reason; fin = true; }
+        else if (j.type === 'message_stop') { fin = true; }
+        else if (j.type === 'error') { err = (j.error && j.error.message) || 'stream error'; }
+      });
+    }
+    arm();
+    function pump() {
+      return rd.read().then(function (x) {
+        if (x.done) { return; }
+        arm(); buf += dec.decode(x.value, { stream: true });
+        var k; while ((k = buf.search(/\r?\n\r?\n/)) >= 0) { var blk = buf.slice(0, k); buf = buf.slice(k).replace(/^\r?\n\r?\n/, ''); eat(blk); }
+        return pump();
+      });
+    }
+    return pump().then(function () { if (buf.replace(/\s+/g, '')) { eat(buf); } }, function () { cut = true; }).then(function () { clearTimeout(idle); if (out && !fin) { cut = true; } return { out: out, stop: stop, err: err, cut: cut }; });   /* 沒收到結尾事件就斷了：當作被截斷 */
+  }
   function sendChat(text) {
     text = String(text || '').replace(/^\s+|\s+$/g, '');
     if (!text || chatBusy) { return; }
@@ -1737,8 +1764,26 @@ var QUESTIONS = [{"q": "我活着到底是为了什么？", "h": "human", "u": 0
     var CONT_NOTE = IS_EN ? '\n\n*(continuing…)*' : '\n\n*（小智继续写……）*';
     var aid = CHAT[CHAT.length - 1].id;
     function show(t) { CHAT[CHAT.length - 1] = { role: 'ai', text: t, id: aid }; paintChat(); }
-    if (contMode) { show(acc + CONT_NOTE); }
+    var liveNow = STREAM_OK;
+    STREAM_ID = STREAM_OK ? aid : '';
+    if (contMode) { show(acc + (STREAM_OK ? '' : CONT_NOTE)); }
+    var sTmr = 0, sPend = null, sFirst = true, sSeen = false;
+    function sFlush(full, fresh) {
+      CHAT[CHAT.length - 1] = { role: 'ai', text: full, id: aid };
+      if (fresh) {
+        paintChat();
+        try { var nd = document.querySelector('#chatlog .msg.ai[data-mid="' + aid + '"]'); if (nd && nd.scrollIntoView) { nd.scrollIntoView({ block: 'start' }); } } catch (e) {}
+      } else { var el = $('mb-chat-' + aid); if (el) { el.innerHTML = mdToHtml(full); } }
+    }
+    function onPart(base) {
+      return function (t) {
+        sSeen = true; sPend = join(base, t);
+        if (sFirst) { sFirst = false; var f = sPend; sPend = null; sFlush(f, !base && !contMode); return; }   /* 第一個字馬上畫，之後約每 0.1 秒更新 */
+        if (!sTmr) { sTmr = setTimeout(function () { sTmr = 0; var p = sPend; sPend = null; if (p != null) { sFlush(p, false); } }, 100); }
+      };
+    }
     function finish(reply, why) {
+      STREAM_ID = ''; clearTimeout(sTmr); sTmr = 0; sPend = null;
       var old = CHAT[CHAT.length - 1] || {};
       CHAT[CHAT.length - 1] = { role: 'ai', id: aid, col: old.col, text: reply || ('小智暂时连不上，请确认网络后再试一次。' + (why ? '（' + why + '）' : '')) };
       chatBusy = false; saveChat(); paintChat();
@@ -1764,7 +1809,9 @@ var QUESTIONS = [{"q": "我活着到底是为了什么？", "h": "human", "u": 0
         m.push({ role: 'assistant', content: acc.replace(/\s+$/, '') });
         m.push({ role: 'user', content: IS_EN ? 'Your answer was cut off. Continue exactly where you stopped, without repeating anything already written and without any preface.' : '你的回答被截断了。请从刚才停下的地方直接接着写下去，不要重复已经写过的内容，也不要加任何开场白。' });
       }
-      return JSON.stringify({ system: sys, messages: m, max_tokens: (window.XZ2 ? XZ2.maxTokens() : 8000) });
+      var o = { system: sys, messages: m, max_tokens: (window.XZ2 ? XZ2.maxTokens() : 8000) };
+      if (liveNow) { o.stream = true; }
+      return JSON.stringify(o);
     }
     function join(a2, b2) {
       if (!a2) { return b2; }
@@ -1776,7 +1823,45 @@ var QUESTIONS = [{"q": "我活着到底是为了什么？", "h": "human", "u": 0
       var glue = /[\u4e00-\u9fff]$/.test(a2) || /^[\u4e00-\u9fff]/.test(b2) ? '' : (/\n$/.test(a2) ? '' : ' ');
       return a2 + glue + b2;
     }
+    function onReply(d, r) {
+      clearTimeout(sTmr); sTmr = 0; sPend = null;
+      if (!r) { if (acc) { finish(acc); } else { finish('', 'empty'); } return; }
+      var more = cut(d, r) && conts < MAXCONT;
+      acc = join(acc, r);
+      if (more) { conts++; tries = 0; liveNow = STREAM_OK; if (sSeen) { sFlush(acc, false); } else { show(acc + (STREAM_OK ? '' : CONT_NOTE)); } attempt(); }
+      else { finish(acc); }
+    }
+    function attemptStream() {
+      var base = acc, onP = onPart(base); sFirst = true; sSeen = false;
+      var ac = new AbortController(), tm = setTimeout(function () { try { ac.abort(); } catch (e) {} }, 120000);
+      CHAT_AC = ac;
+      fetch(API.chat, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payloadFor(), signal: ac.signal }).then(function (res) {
+        if (!res.ok) { throw new Error('http ' + res.status); }
+        var ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
+        if (/text\/event-stream/i.test(ct) && res.body && res.body.getReader) {
+          clearTimeout(tm);   /* 已經開始收字，改由「閒置 30 秒」把關 */
+          return readSSE(res, onP, 30000, ac).then(function (g) { return { sse: g }; });
+        }
+        clearTimeout(tm);
+        return res.json().then(function (d) { return { json: d }; }, function () { return { json: null }; });
+      }).then(function (r) {
+        clearTimeout(tm); CHAT_AC = null;
+        if (r.sse) {
+          var g = r.sse;
+          if (CHAT_GONE) { finish(g.out ? join(base, g.out) : base, 'abort'); return; }
+          if (!g.out) { liveNow = false; attempt(); return; }   /* 空串流：改用非串流再試一次 */
+          onReply({ stop_reason: (g.cut || g.err) ? 'max_tokens' : (g.stop || '') }, g.out);
+          return;
+        }
+        onReply(r.json, extractReply(r.json));
+      }, function (e) {
+        clearTimeout(tm); CHAT_AC = null;
+        if (CHAT_GONE) { finish(acc, 'abort'); return; }
+        retry((e && e.name === 'AbortError') ? 'timeout' : ((e && e.message && /^http/.test(e.message)) ? e.message : 'network'));
+      });
+    }
     function attempt() {
+      if (liveNow) { attemptStream(); return; }
       var x = new XMLHttpRequest();
       try { x.open('POST', API.chat, true); } catch (e) { finish(acc, 'blocked'); return; }
       x.setRequestHeader('Content-Type', 'application/json');
@@ -1784,12 +1869,7 @@ var QUESTIONS = [{"q": "我活着到底是为了什么？", "h": "human", "u": 0
       x.onload = function () {
         if (x.status >= 200 && x.status < 300) {
           var d = null; try { d = JSON.parse(x.responseText); } catch (e) { d = x.responseText; }
-          var r = extractReply(d);
-          if (!r) { if (acc) { finish(acc); } else { finish('', 'empty'); } return; }
-          var more = cut(d, r) && conts < MAXCONT;
-          acc = join(acc, r);
-          if (more) { conts++; tries = 0; show(acc + CONT_NOTE); attempt(); }
-          else { finish(acc); }
+          onReply(d, extractReply(d));
         } else { retry('http ' + x.status); }
       };
       x.onerror = function () { retry('network'); };
@@ -5550,7 +5630,7 @@ window.GXR_SCM={"m":["丟並乾亂亙亞佈佔併來係俱倉個們倖倫偉側�
 })();
 </script>
 <script>window.CR321_CFG={pfx:'cr321-',names:{zh:'321萬象見神',zs:'321万象见神',en:'321 Creation Speaks'},nav:function(){return window.CR321_HOOK?CR321_HOOK.nav():null},go:function(o){if(window.CR321_HOOK)CR321_HOOK.go(o)},root:function(){return document.getElementById('main')}};</script>
-<script src="coread.js?v=202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12"></script>
+<script src="coread.js?v=202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205"></script>
 <script src="xzm.js?v=xzm1103"></script>
 <script id="RFPRE">/* 閒置預存（-rf1105）：載入完成、網路允許時，請 Service Worker 把本語言的展館內容存進快取 */
 (function(){try{
@@ -5563,6 +5643,6 @@ window.GXR_SCM={"m":["丟並乾亂亙亞佈佔併來係俱倉個們倖倫偉側�
 }catch(e){}})();
 </script>
 <script>try{XZM.install(XZM.preset.sage());}catch(e){}</script>
-<script src="cpar.js?v=202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12"></script>
+<script src="cpar.js?v=202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205"></script>
 </body>
 </html>
