@@ -295,7 +295,7 @@ details.refs ol{margin:6px 0 0;padding-left:1.4em;line-height:1.6}
 <button data-go="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.2-3.8 4-5.6 7.5-5.6s6.3 1.8 7.5 5.6"/></svg>Me</button>
 </div></nav>
 <script>
-var VER = '202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205-pn1220-gn1220bc-gn1220-bg1221h';
+var VER = '202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205-pn1220-gn1220bc-gn1220-bg1221h-sp1222';
 var DATA = 'en-';
 var SPEECH = 'en-US';
 var REFS = {};
@@ -832,7 +832,7 @@ var QUESTIONS = [{"q": "What am I really living for?", "h": "human", "u": 0}, {"
       if (S.quiz[qk] === undefined) { S.quiz[qk] = +t.getAttribute('data-o'); render(); }
       return;
     }
-    if (t.hasAttribute('data-set')) { S[t.getAttribute('data-set')] = +t.getAttribute('data-val'); render(); return; }
+    if (t.hasAttribute('data-set')) { S[t.getAttribute('data-set')] = +t.getAttribute('data-val'); if (t.getAttribute('data-set') === 'rate') { ttsRateSync(); } render(); return; }
     switch (t.id) {
       case 'prevBtn': if (S.step > 0) { S.step--; render(); window.scrollTo(0, 0); } break;
       case 'nextBtn':
@@ -874,6 +874,17 @@ var QUESTIONS = [{"q": "What am I really living for?", "h": "human", "u": 0}, {"
   function voiceList() { return VOICES[DATA] || VOICES['tc-']; }
   function curVoice() { var L = voiceList(); return (L[S.voice || 0] || L[0]).v; }
   function ttsRate() { return S.rate < 1 ? '-15%' : (S.rate > 1 ? '+15%' : '+0%'); }
+  /* sp1222：真人語音一律以正常語速（+0%）向雲端合成，同一句話不論語速共用一份錄音與快取；
+     快慢改由本機 playbackRate 調整（音調不變）。倍率由原函式 ttsRate() 解析，不硬編。 */
+  function ttsApplyRate(a) {
+    try {
+      var p = parseFloat(ttsRate()), f = 1 + (isFinite(p) ? p : 0) / 100; if (!(f > 0)) { f = 1; }
+      a.defaultPlaybackRate = f; a.playbackRate = f;
+      a.preservesPitch = true; a.webkitPreservesPitch = true; a.mozPreservesPitch = true;
+    } catch (e) {}
+  }
+  /* 使用者改語速：立刻套到目前的朗讀播放器（播放中也生效），看門狗在下一次 timeupdate 依新語速重算 */
+  function ttsRateSync() { try { if (typeof ttsEl !== 'undefined' && ttsEl) { ttsApplyRate(ttsEl); } } catch (e) {} }
   var HL_COLORS = ['gold', 'green', 'blue', 'pink', 'purple', 'maroon', 'brown', 'charcoal'];
   var HL_SWATCH = { gold: '#D9B168', green: '#6FAE71', blue: '#6C93D1', pink: '#E58FA0', purple: '#A48AC9', maroon: '#8C4A4E', brown: '#8A6740', charcoal: '#54534E' };
   var HLKEY = 'wanxiang_hl_' + DATA, CHATKEY = 'wanxiang_chat_' + DATA;
@@ -1116,7 +1127,7 @@ var QUESTIONS = [{"q": "What am I really living for?", "h": "human", "u": 0}, {"
   function ttsUnlock() {
     if (ttsUnlocked) { return; }
     try {
-      var a = ttsAudio(); a.src = SILENT_WAV;
+      var a = ttsAudio(); ttsApplyRate(a); a.src = SILENT_WAV;
       var p = a.play();
       if (p && p.then) { p.then(function () { ttsUnlocked = true; }, function () {}); } else { ttsUnlocked = true; }
     } catch (e) {}
@@ -1124,7 +1135,7 @@ var QUESTIONS = [{"q": "What am I really living for?", "h": "human", "u": 0}, {"
   /* v2.60.0 移植（-rf1105）：音檔本機快取、雲端失敗回復（快速模式＋斷路器）、看門狗、上一段／下一段 */
   var TTS_CACHE = 'tts-audio', TTS_CACHE_MAX = 300, ttsDownUntil = 0;
   function ttsKey(text) {
-    var s = curVoice() + '|' + ttsRate() + '|' + TTS_SIL + ',' + TTS_SILC + ',' + TTS_SILE + '|' + text;
+    var s = curVoice() + '|+0%|' + TTS_SIL + ',' + TTS_SILC + ',' + TTS_SILE + '|' + text;
     var h1 = 0x811c9dc5, h2 = 5381, i, c;
     for (i = 0; i < s.length; i++) { c = s.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619) >>> 0; h2 = (Math.imul(h2, 33) ^ c) >>> 0; }
     return location.origin + '/__tts/' + h1.toString(36) + h2.toString(36) + s.length.toString(36);
@@ -1156,7 +1167,7 @@ var QUESTIONS = [{"q": "What am I really living for?", "h": "human", "u": 0}, {"
     ttsCacheGet(key, function (hit) {
       if (hit) { cb(hit); return; }
       if (Date.now() < ttsDownUntil) { ttsLastErr = 'cloud paused'; cb(null); return; }
-      var body = JSON.stringify({ voice: curVoice(), rate: ttsRate(), sil: TTS_SIL, silc: TTS_SILC, sile: TTS_SILE, text: text });
+      var body = JSON.stringify({ voice: curVoice(), rate: '+0%', sil: TTS_SIL, silc: TTS_SILC, sile: TTS_SILE, text: text });
       var tries = 0, maxTries = quick ? 0 : TTS_RETRY.length;
       function attempt() {
         var x = new XMLHttpRequest();
@@ -1247,14 +1258,15 @@ var QUESTIONS = [{"q": "What am I really living for?", "h": "human", "u": 0}, {"
       ttsBtn('playing');
       var a = ttsAudio(), old = a.src;
       a.onended = null; a.onerror = null; a.ontimeupdate = null;
+      ttsApplyRate(a);   /* sp1222：設 src 之前套語速 */
       a.src = url;
       if (old && old.indexOf('blob:') === 0) { try { URL.revokeObjectURL(old); } catch (e) {} }
       a.ontimeupdate = function () {
         if (!spk.on || spk.abort || spk.idx !== i) { return; }
         var d = a.duration;
-        if (d && isFinite(d) && d > 0) { raProgress(spk.items[i], a.currentTime / d); ttsWdArm(i, Math.max(3000, (d - a.currentTime) * 1000 + 5000), function () { ttsPlayFrom(i + 1); }); }
+        if (d && isFinite(d) && d > 0) { raProgress(spk.items[i], a.currentTime / d); ttsWdArm(i, Math.max(3000, (d - a.currentTime) * 1000 / (a.playbackRate || 1) + 5000), function () { ttsPlayFrom(i + 1); }); }
       };
-      ttsWdArm(i, Math.min(120000, Math.max(15000, ttsPrep(spk.items[i].text).length * 480 + 10000)), function () { ttsPlayFrom(i + 1); });
+      ttsWdArm(i, Math.min(120000, Math.max(15000, ttsPrep(spk.items[i].text).length * 480 / (a.playbackRate || 1) + 10000)), function () { ttsPlayFrom(i + 1); });
       a.onended = function () { ttsWdClear(); a.ontimeupdate = null; if (spk.on && !spk.abort) { ttsPlayFrom(i + 1); } };
       a.onerror = function () { if (i === 0) { ttsNativeFrom(i); } else if (spk.on && !spk.abort) { ttsPlayFrom(i + 1); } };
       try {
@@ -1359,6 +1371,7 @@ var QUESTIONS = [{"q": "What am I really living for?", "h": "human", "u": 0}, {"
         if (!url || native) { speakNative(i); return; }
         var a = ttsAudio(), old = a.src;
         a.onended = function () { play(i + 1); }; a.onerror = function () { play(i + 1); }; a.ontimeupdate = null;
+        ttsApplyRate(a);   /* sp1222 */
         a.src = url;
         if (old && old.indexOf('blob:') === 0) { try { URL.revokeObjectURL(old); } catch (e) {} }
         try { var p = a.play(); if (p && p.then) { p.then(null, function () { native = true; speakNative(i); }); } } catch (e) { native = true; speakNative(i); }
@@ -5703,7 +5716,7 @@ window.GXR_DATA={"keys":["adult","teen","kid","seeker","elder","single_parent","
 })();
 </script>
 <script>window.CR321_CFG={pfx:'cr321-',names:{zh:'321萬象見神',zs:'321万象见神',en:'321 Creation Speaks'},nav:function(){return window.CR321_HOOK?CR321_HOOK.nav():null},go:function(o){if(window.CR321_HOOK)CR321_HOOK.go(o)},root:function(){return document.getElementById('main')}};</script>
-<script src="coread.js?v=202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205-pn1220-gn1220bc-gn1220-bg1221h"></script>
+<script src="coread.js?v=202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205-pn1220-gn1220bc-gn1220-bg1221h-sp1222"></script>
 <script src="xzm.js?v=xzm1103"></script>
 <script id="RFPRE">/* 閒置預存（-rf1105）：載入完成、網路允許時，請 Service Worker 把本語言的展館內容存進快取 */
 (function(){try{
@@ -5716,7 +5729,7 @@ window.GXR_DATA={"keys":["adult","teen","kid","seeker","elder","single_parent","
 }catch(e){}})();
 </script>
 <script>try{XZM.install(XZM.preset.sage());}catch(e){}</script>
-<script src="cpar.js?v=202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205-pn1220-gn1220bc-gn1220-bg1221h"></script>
-<script src="bgm321.js?v=bg1221h"></script>
+<script src="cpar.js?v=202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205-pn1220-gn1220bc-gn1220-bg1221h-sp1222"></script>
+<script src="bgm321.js?v=bg1221h-sp1222"></script>
 </body>
 </html>
