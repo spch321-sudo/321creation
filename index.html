@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
+<script>/* xc321-native：裝置語音，中文優先曉辰 */(function(){try{var ss=window.speechSynthesis;if(!ss||ss.__xc)return;var sp=ss.speak.bind(ss);ss.__xc=1;ss.speak=function(u){try{if(u&&!u.voice&&/^zh/i.test(u.lang||'')){var vs=ss.getVoices()||[];for(var i=0;i<vs.length;i++){if(/曉辰|晓辰|Xiaochen/i.test(vs[i].name||'')){u.voice=vs[i];u.lang=vs[i].lang||u.lang;break;}}}}catch(e){}return sp(u);};}catch(e){}})();</script>
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0F1628">
@@ -295,7 +297,7 @@ details.refs ol{margin:6px 0 0;padding-left:1.4em;line-height:1.6}
 <button data-go="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.2-3.8 4-5.6 7.5-5.6s6.3 1.8 7.5 5.6"/></svg>我的</button>
 </div></nav>
 <script>
-var VER = '202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205-pn1220-gn1220bc-gn1220-bg1221h-sp1222-pn1222';
+var VER = '202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205-pn1220-gn1220bc-gn1220-bg1221h-sp1222-pn1222-xc1224';
 var DATA = 'tc-';
 var SPEECH = 'zh-TW';
 var REFS = {};
@@ -611,7 +613,7 @@ var QUESTIONS = [{"q": "我活著到底是為了什麼？", "h": "human", "u": 0
     for (var i = 0; i < HALLS.length; i++) { var L = HU[HALLS[i].k]; if (L) { h += '<p class="muted">' + HALLS[i].n + '：已完成 ' + doneCount(HALLS[i].k) + ' / ' + L.length + ' 單元</p>'; } }
     return h;
   }
-  function seg(k, v, t) { return '<button data-set="' + k + '" data-val="' + v + '" aria-pressed="' + (S[k] === v) + '">' + t + '</button>'; }
+  function seg(k, v, t) { return '<button data-set="' + k + '" data-val="' + v + '" aria-pressed="' + ((k === 'voice' ? vIdx() : S[k]) === v) + '">' + t + '</button>'; }
 
   /* ---------- after render ---------- */
   function after() {
@@ -832,7 +834,7 @@ var QUESTIONS = [{"q": "我活著到底是為了什麼？", "h": "human", "u": 0
       if (S.quiz[qk] === undefined) { S.quiz[qk] = +t.getAttribute('data-o'); render(); }
       return;
     }
-    if (t.hasAttribute('data-set')) { S[t.getAttribute('data-set')] = +t.getAttribute('data-val'); if (t.getAttribute('data-set') === 'rate') { ttsRateSync(); } render(); return; }
+    if (t.hasAttribute('data-set')) { S[t.getAttribute('data-set')] = +t.getAttribute('data-val'); if (t.getAttribute('data-set') === 'voice') S.xv = 1; if (t.getAttribute('data-set') === 'rate') { ttsRateSync(); } render(); return; }
     switch (t.id) {
       case 'prevBtn': if (S.step > 0) { S.step--; render(); window.scrollTo(0, 0); } break;
       case 'nextBtn':
@@ -872,7 +874,9 @@ var QUESTIONS = [{"q": "我活著到底是為了什麼？", "h": "human", "u": 0
     'en-': [{ n: 'Andrew', v: 'en-US-AndrewNeural' }, { n: 'Emma', v: 'en-US-EmmaNeural' }, { n: 'Brian', v: 'en-US-BrianNeural' }]
   };
   function voiceList() { return VOICES[DATA] || VOICES['tc-']; }
-  function curVoice() { var L = voiceList(); return (L[S.voice || 0] || L[0]).v; }
+  function xcI() { var L = voiceList(); for (var i = 0; i < L.length; i++) if (/Xiaochen/.test(L[i].v)) return i; return 0; }   /* 預設朗讀聲音：曉辰；自己選過（xv）才照選擇 */
+  function vIdx() { return S.xv ? (S.voice || 0) : xcI(); }
+  function curVoice() { var L = voiceList(); return (L[vIdx()] || L[0]).v; }
   function ttsRate() { return S.rate < 1 ? '-15%' : (S.rate > 1 ? '+15%' : '+0%'); }
   /* sp1222：真人語音一律以正常語速（+0%）向雲端合成，同一句話不論語速共用一份錄音與快取；
      快慢改由本機 playbackRate 調整（音調不變）。倍率由原函式 ttsRate() 解析，不硬編。 */
@@ -5716,7 +5720,7 @@ window.GXR_DATA={"keys":["adult","teen","kid","seeker","elder","single_parent","
 })();
 </script>
 <script>window.CR321_CFG={pfx:'cr321-',names:{zh:'321萬象見神',zs:'321万象见神',en:'321 Creation Speaks'},nav:function(){return window.CR321_HOOK?CR321_HOOK.nav():null},go:function(o){if(window.CR321_HOOK)CR321_HOOK.go(o)},root:function(){return document.getElementById('main')}};</script>
-<script src="coread.js?v=202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205-pn1220-gn1220bc-gn1220-bg1221h-sp1222-pn1222"></script>
+<script src="coread.js?v=202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205-pn1220-gn1220bc-gn1220-bg1221h-sp1222-pn1222-xc1224"></script>
 <script src="xzm.js?v=xzm1103"></script>
 <script id="RFPRE">/* 閒置預存（-rf1105）：載入完成、網路允許時，請 Service Worker 把本語言的展館內容存進快取 */
 (function(){try{
@@ -5729,7 +5733,7 @@ window.GXR_DATA={"keys":["adult","teen","kid","seeker","elder","single_parent","
 }catch(e){}})();
 </script>
 <script>try{XZM.install(XZM.preset.sage());}catch(e){}</script>
-<script src="cpar.js?v=202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205-pn1220-gn1220bc-gn1220-bg1221h-sp1222-pn1222"></script>
+<script src="cpar.js?v=202611091200-vp1023-gx1103-co1-xz1103-au1103-xzm1103-h12-rf1105-cs1109-nv1109-en12-st1205-pn1220-gn1220bc-gn1220-bg1221h-sp1222-pn1222-xc1224"></script>
 <script src="bgm321.js?v=bg1221h-sp1222"></script>
 </body>
 </html>
